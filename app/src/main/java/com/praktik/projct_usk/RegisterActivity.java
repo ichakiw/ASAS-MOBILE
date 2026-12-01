@@ -9,18 +9,22 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class RegisterActivity extends AppCompatActivity {
 
     private EditText etRegUsername, etRegPassword, etRegNama, etRegNomorTelepon;
     private Button btnSubmitRegister, btnBackToLogin;
     private DatabaseHelper dbHelper;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_register);
 
-        dbHelper = new DatabaseHelper(this);
+        dbHelper = DatabaseHelper.getInstance(this);
 
         etRegUsername = findViewById(R.id.etRegUsername);
         etRegPassword = findViewById(R.id.etRegPassword);
@@ -41,25 +45,42 @@ public class RegisterActivity extends AppCompatActivity {
                 return;
             }
 
-            if (dbHelper.checkUsernameExists(username)) {
-                Toast.makeText(RegisterActivity.this, "Username sudah digunakan, pilih username lain!", Toast.LENGTH_SHORT).show();
-                return;
-            }
+            btnSubmitRegister.setEnabled(false);
+            executor.execute(() -> {
+                boolean exists = dbHelper.checkUsernameExists(username);
+                if (exists) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        btnSubmitRegister.setEnabled(true);
+                        Toast.makeText(RegisterActivity.this, "Username sudah digunakan, pilih username lain!", Toast.LENGTH_SHORT).show();
+                    });
+                    return;
+                }
 
-            long id = dbHelper.registerUser(username, nama, password, nomorTelepon);
-            if (id > 0) {
-                // Tampilkan pesan registrasi berhasil dan kembali ke halaman login
-                Toast.makeText(RegisterActivity.this, "Registrasi Berhasil! Silakan Login", Toast.LENGTH_LONG).show();
-                Intent intent = new Intent(RegisterActivity.this, LoginActivity.class);
-                intent.putExtra("EXTRA_USERNAME", username);
-                intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                startActivity(intent);
-                finish();
-            } else {
-                Toast.makeText(RegisterActivity.this, "Registrasi Gagal, silakan coba lagi!", Toast.LENGTH_SHORT).show();
-            }
+                long id = dbHelper.registerUser(username, nama, password, nomorTelepon);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSubmitRegister.setEnabled(true);
+                    if (id > 0) {
+                        Toast.makeText(RegisterActivity.this, "Registrasi Berhasil! Silakan Login", Toast.LENGTH_LONG).show();
+                        Intent intent = new Intent(RegisterActivity.this, LoginActivity.class);
+                        intent.putExtra("EXTRA_USERNAME", username);
+                        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(intent);
+                        finish();
+                    } else {
+                        Toast.makeText(RegisterActivity.this, "Registrasi Gagal, silakan coba lagi!", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
         });
 
         btnBackToLogin.setOnClickListener(v -> finish());
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdownNow();
     }
 }

@@ -22,7 +22,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public static final String COLUMN_NOMOR_TELEPON = "nomor_telepon";
 
     // SQL pembuatan tabel dengan ID auto increment
-    private static final String CREATE_TABLE_USERS = "CREATE TABLE " + TABLE_USERS + " ("
+    private static final String CREATE_TABLE_USERS = "CREATE TABLE IF NOT EXISTS " + TABLE_USERS + " ("
             + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
             + COLUMN_USERNAME + " TEXT UNIQUE, "
             + COLUMN_NAMA + " TEXT, "
@@ -30,8 +30,17 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             + COLUMN_NOMOR_TELEPON + " TEXT"
             + ");";
 
+    private static DatabaseHelper instance;
+
+    public static synchronized DatabaseHelper getInstance(Context context) {
+        if (instance == null) {
+            instance = new DatabaseHelper(context.getApplicationContext());
+        }
+        return instance;
+    }
+
     public DatabaseHelper(Context context) {
-        super(context, DATABASE_NAME, null, DATABASE_VERSION);
+        super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
     }
 
     @Override
@@ -46,7 +55,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     // Registrasi User baru (password dienkripsi sebelum disimpan)
-    public long registerUser(String username, String nama, String rawPassword, String nomorTelepon) {
+    public synchronized long registerUser(String username, String nama, String rawPassword, String nomorTelepon) {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues values = new ContentValues();
         values.put(COLUMN_USERNAME, username);
@@ -54,70 +63,64 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         values.put(COLUMN_PASSWORD, SecurityUtils.hashPassword(rawPassword));
         values.put(COLUMN_NOMOR_TELEPON, nomorTelepon);
 
-        long result = db.insert(TABLE_USERS, null, values);
-        db.close();
-        return result;
+        return db.insert(TABLE_USERS, null, values);
     }
 
     // Cek apakah username sudah terdaftar
-    public boolean checkUsernameExists(String username) {
+    public synchronized boolean checkUsernameExists(String username) {
         SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.query(TABLE_USERS, new String[]{COLUMN_ID},
-                COLUMN_USERNAME + " = ?", new String[]{username}, null, null, null);
-        boolean exists = (cursor.getCount() > 0);
-        cursor.close();
-        db.close();
-        return exists;
+        try (Cursor cursor = db.query(TABLE_USERS, new String[]{COLUMN_ID},
+                COLUMN_USERNAME + " = ?", new String[]{username}, null, null, null)) {
+            return cursor.getCount() > 0;
+        }
     }
 
     // Validasi Login (mencocokkan username dan hash password)
-    public User loginUser(String username, String rawPassword) {
+    public synchronized User loginUser(String username, String rawPassword) {
         SQLiteDatabase db = this.getReadableDatabase();
         String hashedPassword = SecurityUtils.hashPassword(rawPassword);
 
-        Cursor cursor = db.query(TABLE_USERS,
+        try (Cursor cursor = db.query(TABLE_USERS,
                 new String[]{COLUMN_ID, COLUMN_USERNAME, COLUMN_NAMA, COLUMN_PASSWORD, COLUMN_NOMOR_TELEPON},
                 COLUMN_USERNAME + " = ? AND " + COLUMN_PASSWORD + " = ?",
-                new String[]{username, hashedPassword}, null, null, null);
+                new String[]{username, hashedPassword}, null, null, null)) {
 
-        User user = null;
-        if (cursor != null && cursor.moveToFirst()) {
-            user = new User();
-            user.setId(cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_ID)));
-            user.setUsername(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_USERNAME)));
-            user.setNama(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NAMA)));
-            user.setPassword(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_PASSWORD)));
-            user.setNomorTelepon(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NOMOR_TELEPON)));
-            cursor.close();
+            if (cursor.moveToFirst()) {
+                User user = new User();
+                user.setId(cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_ID)));
+                user.setUsername(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_USERNAME)));
+                user.setNama(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NAMA)));
+                user.setPassword(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_PASSWORD)));
+                user.setNomorTelepon(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NOMOR_TELEPON)));
+                return user;
+            }
         }
-        db.close();
-        return user;
+        return null;
     }
 
     // Ambil Data User berdasarkan ID
-    public User getUserById(int userId) {
+    public synchronized User getUserById(int userId) {
         SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.query(TABLE_USERS,
+        try (Cursor cursor = db.query(TABLE_USERS,
                 new String[]{COLUMN_ID, COLUMN_USERNAME, COLUMN_NAMA, COLUMN_PASSWORD, COLUMN_NOMOR_TELEPON},
                 COLUMN_ID + " = ?",
-                new String[]{String.valueOf(userId)}, null, null, null);
+                new String[]{String.valueOf(userId)}, null, null, null)) {
 
-        User user = null;
-        if (cursor != null && cursor.moveToFirst()) {
-            user = new User();
-            user.setId(cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_ID)));
-            user.setUsername(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_USERNAME)));
-            user.setNama(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NAMA)));
-            user.setPassword(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_PASSWORD)));
-            user.setNomorTelepon(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NOMOR_TELEPON)));
-            cursor.close();
+            if (cursor.moveToFirst()) {
+                User user = new User();
+                user.setId(cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_ID)));
+                user.setUsername(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_USERNAME)));
+                user.setNama(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NAMA)));
+                user.setPassword(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_PASSWORD)));
+                user.setNomorTelepon(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_NOMOR_TELEPON)));
+                return user;
+            }
         }
-        db.close();
-        return user;
+        return null;
     }
 
     // Update Data Profile User (Nama & Nomor Telepon, optional Password baru)
-    public int updateUser(int userId, String nama, String nomorTelepon, String newPassword) {
+    public synchronized int updateUser(int userId, String nama, String nomorTelepon, String newPassword) {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues values = new ContentValues();
         values.put(COLUMN_NAMA, nama);
@@ -127,8 +130,6 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             values.put(COLUMN_PASSWORD, SecurityUtils.hashPassword(newPassword));
         }
 
-        int rows = db.update(TABLE_USERS, values, COLUMN_ID + " = ?", new String[]{String.valueOf(userId)});
-        db.close();
-        return rows;
+        return db.update(TABLE_USERS, values, COLUMN_ID + " = ?", new String[]{String.valueOf(userId)});
     }
 }

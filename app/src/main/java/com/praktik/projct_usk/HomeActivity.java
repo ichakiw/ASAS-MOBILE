@@ -9,6 +9,9 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.card.MaterialCardView;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class HomeActivity extends AppCompatActivity {
 
     private TextView tvWelcomeMessage, tvHomeUserInfo;
@@ -16,13 +19,14 @@ public class HomeActivity extends AppCompatActivity {
     private MaterialCardView cardProfileMenu;
     private DatabaseHelper dbHelper;
     private int currentUserId;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
 
-        dbHelper = new DatabaseHelper(this);
+        dbHelper = DatabaseHelper.getInstance(this);
         currentUserId = getIntent().getIntExtra("EXTRA_USER_ID", -1);
 
         tvWelcomeMessage = findViewById(R.id.tvWelcomeMessage);
@@ -61,11 +65,22 @@ public class HomeActivity extends AppCompatActivity {
 
     private void loadUserData() {
         if (currentUserId != -1) {
-            User user = dbHelper.getUserById(currentUserId);
-            if (user != null) {
-                tvWelcomeMessage.setText("Selamat Datang, " + user.getNama() + "!");
-                tvHomeUserInfo.setText("Username: " + user.getUsername() + "  •  No. HP: " + user.getNomorTelepon());
-            }
+            executor.execute(() -> {
+                User user = dbHelper.getUserById(currentUserId);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (user != null) {
+                        tvWelcomeMessage.setText("Selamat Datang, " + user.getNama() + "!");
+                        tvHomeUserInfo.setText("Username: " + user.getUsername() + "  •  No. HP: " + user.getNomorTelepon());
+                    }
+                });
+            });
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdownNow();
     }
 }

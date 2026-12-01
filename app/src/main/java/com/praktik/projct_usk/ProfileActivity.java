@@ -9,6 +9,9 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class ProfileActivity extends AppCompatActivity {
 
     private TextView tvProfileId, tvProfileUsername;
@@ -16,13 +19,14 @@ public class ProfileActivity extends AppCompatActivity {
     private Button btnSaveProfile, btnBackToHome;
     private DatabaseHelper dbHelper;
     private int currentUserId;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_profile);
 
-        dbHelper = new DatabaseHelper(this);
+        dbHelper = DatabaseHelper.getInstance(this);
         currentUserId = getIntent().getIntExtra("EXTRA_USER_ID", -1);
 
         tvProfileId = findViewById(R.id.tvProfileId);
@@ -45,14 +49,21 @@ public class ProfileActivity extends AppCompatActivity {
                 return;
             }
 
-            int rows = dbHelper.updateUser(currentUserId, newNama, newNomorTelepon, newPassword);
-            if (rows > 0) {
-                Toast.makeText(ProfileActivity.this, "Data profil berhasil diperbarui!", Toast.LENGTH_SHORT).show();
-                etProfileNewPassword.setText("");
-                loadProfile();
-            } else {
-                Toast.makeText(ProfileActivity.this, "Gagal memperbarui profil!", Toast.LENGTH_SHORT).show();
-            }
+            btnSaveProfile.setEnabled(false);
+            executor.execute(() -> {
+                int rows = dbHelper.updateUser(currentUserId, newNama, newNomorTelepon, newPassword);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSaveProfile.setEnabled(true);
+                    if (rows > 0) {
+                        Toast.makeText(ProfileActivity.this, "Data profil berhasil diperbarui!", Toast.LENGTH_SHORT).show();
+                        etProfileNewPassword.setText("");
+                        loadProfile();
+                    } else {
+                        Toast.makeText(ProfileActivity.this, "Gagal memperbarui profil!", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
         });
 
         btnBackToHome.setOnClickListener(v -> finish());
@@ -60,13 +71,24 @@ public class ProfileActivity extends AppCompatActivity {
 
     private void loadProfile() {
         if (currentUserId != -1) {
-            User user = dbHelper.getUserById(currentUserId);
-            if (user != null) {
-                tvProfileId.setText("ID User: " + user.getId());
-                tvProfileUsername.setText("Username: " + user.getUsername());
-                etProfileNama.setText(user.getNama());
-                etProfileNomorTelepon.setText(user.getNomorTelepon());
-            }
+            executor.execute(() -> {
+                User user = dbHelper.getUserById(currentUserId);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (user != null) {
+                        tvProfileId.setText("ID User: " + user.getId());
+                        tvProfileUsername.setText("Username: " + user.getUsername());
+                        etProfileNama.setText(user.getNama());
+                        etProfileNomorTelepon.setText(user.getNomorTelepon());
+                    }
+                });
+            });
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdownNow();
     }
 }
